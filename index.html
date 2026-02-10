@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>مبدل NPVT به V2Ray</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>مبدل کانفیگ VPV Tunnel (NPVT) به V2Ray</h1>
+      <p class="subtitle">
+        ورودی NPVT (از جمله <b>NPVT1 رمزنگاری‌شده</b>) را وارد کنید. برنامه اول تلاش می‌کند دیکریپت کند و سپس IP/SNI/Method را استخراج کند.
+      </p>
+
+      <label for="npvtInput">ورودی NPVT</label>
+      <textarea id="npvtInput" placeholder="کانفیگ NPVT را اینجا Paste کنید..."></textarea>
+
+      <label for="passphraseInput">پسورد/کلید دیکریپت (اختیاری برای NPVT1)</label>
+      <input id="passphraseInput" type="text" placeholder="اگر کانفیگ رمزنگاری شده است، کلید را وارد کنید" />
+
+      <div class="actions">
+        <button id="analyzeBtn">تحلیل / دیکریپت / تبدیل</button>
+        <button id="sampleBtn" class="secondary">نمونه NPVT1</button>
+      </div>
+
+      <section id="status" class="status"></section>
+
+      <section class="grid">
+        <article>
+          <h2>خلاصه استخراج</h2>
+          <pre id="summaryOutput" class="output"></pre>
+        </article>
+
+        <article>
+          <h2>خروجی V2Ray (JSON)</h2>
+          <pre id="v2rayOutput" class="output"></pre>
+        </article>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
