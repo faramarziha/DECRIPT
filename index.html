@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>مبدل NPVT به V2Ray</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="container">
+      <h1>مبدل کانفیگ VPV Tunnel (NPVT) به V2Ray</h1>
+      <p class="subtitle">
+        کانفیگ NPVT را وارد کنید تا فیلدهای مهم مثل <b>IP / SNI / Method</b> استخراج شود و در صورت امکان خروجی V2Ray تولید شود.
+      </p>
+
+      <label for="npvtInput">ورودی NPVT</label>
+      <textarea id="npvtInput" placeholder="کانفیگ NPVT را اینجا Paste کنید..."></textarea>
+
+      <div class="actions">
+        <button id="analyzeBtn">تحلیل و تبدیل</button>
+        <button id="sampleBtn" class="secondary">نمونه ورودی</button>
+      </div>
+
+      <section id="status" class="status"></section>
+
+      <section class="grid">
+        <article>
+          <h2>خلاصه استخراج</h2>
+          <pre id="summaryOutput" class="output"></pre>
+        </article>
+
+        <article>
+          <h2>خروجی V2Ray (JSON)</h2>
+          <pre id="v2rayOutput" class="output"></pre>
+        </article>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
