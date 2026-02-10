@@ -6,6 +6,23 @@ function safeJsonParse(text) {
   }
 }
 
+function b64ToBytes(input) {
+  const normalized = input.trim().replace(/-/g, '+').replace(/_/g, '/');
+  const pad = '='.repeat((4 - (normalized.length % 4)) % 4);
+  const binary = atob(normalized + pad);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function bytesToUtf8(bytes) {
+  try {
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return '';
+  }
+}
+
 function maybeBase64Decode(input) {
   const cleaned = input.trim().replace(/^npvt:\/\//i, '').replace(/\s+/g, '');
   if (!cleaned || cleaned.length < 10) return null;
@@ -58,6 +75,79 @@ function parseUri(queryLike) {
   } catch {
     return null;
   }
+}
+
+function parseNPVTContainer(rawInput) {
+  const raw = rawInput.trim();
+  if (!raw.toUpperCase().startsWith('NPVT1')) return null;
+
+  const body = raw.replace(/^NPVT1\s*/i, '');
+  const chunks = body.split(',').map((s) => s.trim()).filter(Boolean);
+  if (chunks.length < 2) {
+    return { detected: true, error: 'فرمت NPVT1 ناقص است (بخش‌های رمز شده کم است).' };
+  }
+
+  try {
+    const decoded = chunks.map((chunk) => b64ToBytes(chunk));
+    return {
+      detected: true,
+      chunks,
+      decoded,
+      salt: decoded[0],
+      ciphertext: decoded[1],
+      tagOrExtra: decoded[2] || null,
+      error: null,
+    };
+  } catch {
+    return { detected: true, error: 'کدگذاری Base64 در NPVT1 معتبر نیست.' };
+  }
+}
+
+async function deriveAesKey(passphrase, salt, mode) {
+  const encoder = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', encoder.encode(passphrase), { name: 'PBKDF2' }, false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 120000, hash: 'SHA-256' },
+    keyMaterial,
+    { name: mode, length: 256 },
+    false,
+    ['decrypt']
+  );
+}
+
+async function tryDecryptNPVT(npvt, passphrase) {
+  if (!npvt?.ciphertext || !passphrase) return null;
+  const attempts = [];
+
+  const ivCandidates = [];
+  if (npvt.salt?.length >= 12) ivCandidates.push(npvt.salt.slice(0, 12));
+  if (npvt.salt?.length >= 16) ivCandidates.push(npvt.salt.slice(0, 16));
+  if (npvt.ciphertext?.length >= 12) ivCandidates.push(npvt.ciphertext.slice(0, 12));
+  if (npvt.ciphertext?.length >= 16) ivCandidates.push(npvt.ciphertext.slice(0, 16));
+
+  for (const iv of ivCandidates) {
+    for (const mode of ['AES-GCM', 'AES-CBC']) {
+      try {
+        const key = await deriveAesKey(passphrase, npvt.salt || new Uint8Array(16), mode);
+        let cipherBytes = npvt.ciphertext;
+        if (mode === 'AES-GCM' && npvt.tagOrExtra?.length) {
+          const merged = new Uint8Array(npvt.ciphertext.length + npvt.tagOrExtra.length);
+          merged.set(npvt.ciphertext, 0);
+          merged.set(npvt.tagOrExtra, npvt.ciphertext.length);
+          cipherBytes = merged;
+        }
+
+        const plainBuffer = await crypto.subtle.decrypt({ name: mode, iv }, key, cipherBytes);
+        const text = bytesToUtf8(new Uint8Array(plainBuffer));
+        attempts.push({ mode, ivLen: iv.length, success: true, text });
+        if (/[\{\}\[\]:,]/.test(text)) return text;
+      } catch {
+        attempts.push({ mode, ivLen: iv.length, success: false });
+      }
+    }
+  }
+
+  return null;
 }
 
 function extractCoreFields(rawInput) {
@@ -127,26 +217,6 @@ function buildV2RayConfig(fields) {
 
   if (!address) return null;
 
-  if (protocol.includes('vmess') || fields.uuid) {
-    return {
-      outbounds: [
-        {
-          protocol: 'vmess',
-          settings: {
-            vnext: [
-              {
-                address,
-                port,
-                users: [{ id: fields.uuid || '00000000-0000-0000-0000-000000000000', alterId: 0, security: 'auto' }],
-              },
-            ],
-          },
-          streamSettings: commonStream,
-        },
-      ],
-    };
-  }
-
   if (protocol.includes('vless')) {
     return {
       outbounds: [
@@ -158,6 +228,26 @@ function buildV2RayConfig(fields) {
                 address,
                 port,
                 users: [{ id: fields.uuid || '', encryption: 'none' }],
+              },
+            ],
+          },
+          streamSettings: commonStream,
+        },
+      ],
+    };
+  }
+
+  if (protocol.includes('vmess') || fields.uuid) {
+    return {
+      outbounds: [
+        {
+          protocol: 'vmess',
+          settings: {
+            vnext: [
+              {
+                address,
+                port,
+                users: [{ id: fields.uuid || '00000000-0000-0000-0000-000000000000', alterId: 0, security: 'auto' }],
               },
             ],
           },
@@ -202,13 +292,24 @@ function buildV2RayConfig(fields) {
   return null;
 }
 
-function render() {
+async function render() {
   const input = document.getElementById('npvtInput').value;
+  const passphrase = document.getElementById('passphraseInput').value;
   const summaryOutput = document.getElementById('summaryOutput');
   const v2rayOutput = document.getElementById('v2rayOutput');
   const status = document.getElementById('status');
 
-  const fields = extractCoreFields(input);
+  let workingInput = input;
+  const npvt = parseNPVTContainer(input);
+
+  if (npvt?.detected && !npvt.error) {
+    const decrypted = await tryDecryptNPVT(npvt, passphrase);
+    if (decrypted) {
+      workingInput = decrypted;
+    }
+  }
+
+  const fields = extractCoreFields(workingInput);
   const v2 = buildV2RayConfig(fields);
 
   const summary = {
@@ -217,16 +318,37 @@ function render() {
     detectedIPorHost: fields.ip || 'نامشخص',
     detectedSNI: fields.sni || 'نامشخص',
     detectedPort: fields.port || 'نامشخص',
-    note:
-      'اگر خروجی دقیق نبود، فرمت NPVT ممکن است اختصاصی/رمزگذاری‌شده باشد. در این حالت حداقل فیلدهای قابل شناسایی نشان داده می‌شود.',
+    npvtContainer: npvt?.detected
+      ? {
+          chunks: npvt.chunks?.length || 0,
+          chunkSizes: npvt.decoded?.map((x) => x.length) || [],
+          decrypted: Boolean(workingInput !== input),
+        }
+      : null,
+    note: 'برای NPVT1 رمزنگاری‌شده، پسورد/کلید صحیح لازم است. بدون کلید فقط ساختار کانتینر گزارش می‌شود.',
   };
 
   summaryOutput.textContent = JSON.stringify(summary, null, 2);
+
+  if (npvt?.detected && npvt.error) {
+    v2rayOutput.textContent = npvt.error;
+    status.className = 'status bad';
+    status.textContent = 'NPVT1 شناسایی شد ولی ساختار آن خراب است.';
+    return;
+  }
 
   if (v2) {
     v2rayOutput.textContent = JSON.stringify(v2, null, 2);
     status.className = 'status ok';
     status.textContent = 'تبدیل موفق بود. لطفاً قبل از استفاده نهایی، خروجی را با سورس اصلی خودتان تطبیق دهید.';
+  } else if (npvt?.detected && !passphrase) {
+    v2rayOutput.textContent = 'این ورودی از نوع NPVT1 رمزنگاری‌شده است. برای دیکریپت، پسورد/کلید را وارد کنید.';
+    status.className = 'status warn';
+    status.textContent = 'فرمت معتبر NPVT1 شناسایی شد اما بدون کلید قابل تبدیل نیست.';
+  } else if (npvt?.detected && passphrase) {
+    v2rayOutput.textContent = 'تلاش برای دیکریپت انجام شد اما خروجی قابل‌تبدیل پیدا نشد. احتمالاً الگوریتم/کلید اختصاصی است.';
+    status.className = 'status warn';
+    status.textContent = 'NPVT1 معتبر است ولی دیکریپت با کلید فعلی موفق نبود.';
   } else if (fields.ip || fields.sni || fields.method) {
     v2rayOutput.textContent = 'برای این ورودی نتوانستم یک خروجی معتبر V2Ray بسازم، اما فیلدهای کلیدی استخراج شدند.';
     status.className = 'status warn';
@@ -234,25 +356,19 @@ function render() {
   } else {
     v2rayOutput.textContent = 'هیچ داده قابل‌تحلیلی پیدا نشد.';
     status.className = 'status bad';
-    status.textContent = 'فرمت NPVT تشخیص داده نشد. کانفیگ کامل را وارد کنید.';
+    status.textContent = 'فرمت ورودی تشخیص داده نشد. کانفیگ کامل را وارد کنید.';
   }
 }
 
 function fillSample() {
-  const sample = {
-    protocol: 'vmess',
-    address: 'example.com',
-    port: 443,
-    id: '11111111-2222-3333-4444-555555555555',
-    net: 'ws',
-    path: '/ws',
-    sni: 'cdn.example.com',
-    tls: 'tls',
-  };
+  const sample = `NPVT1
+Wy2n0pibIMjFrNOaVFOXqeI=,TMj7jRusfhPB2IvKzf3HwzO2oioWABc5J2OOqhz17oU=,G8jMa0JtNxg/leZX175dL7TXVB5RVUWFJybt6GRUwXQ=`;
 
-  document.getElementById('npvtInput').value = JSON.stringify(sample, null, 2);
-  render();
+  document.getElementById('npvtInput').value = sample;
+  document.getElementById('passphraseInput').value = '';
 }
 
-document.getElementById('analyzeBtn').addEventListener('click', render);
+document.getElementById('analyzeBtn').addEventListener('click', () => {
+  render();
+});
 document.getElementById('sampleBtn').addEventListener('click', fillSample);

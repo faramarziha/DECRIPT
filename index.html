@@ -10,15 +10,18 @@
     <main class="container">
       <h1>مبدل کانفیگ VPV Tunnel (NPVT) به V2Ray</h1>
       <p class="subtitle">
-        کانفیگ NPVT را وارد کنید تا فیلدهای مهم مثل <b>IP / SNI / Method</b> استخراج شود و در صورت امکان خروجی V2Ray تولید شود.
+        ورودی NPVT (از جمله <b>NPVT1 رمزنگاری‌شده</b>) را وارد کنید. برنامه اول تلاش می‌کند دیکریپت کند و سپس IP/SNI/Method را استخراج کند.
       </p>
 
       <label for="npvtInput">ورودی NPVT</label>
       <textarea id="npvtInput" placeholder="کانفیگ NPVT را اینجا Paste کنید..."></textarea>
 
+      <label for="passphraseInput">پسورد/کلید دیکریپت (اختیاری برای NPVT1)</label>
+      <input id="passphraseInput" type="text" placeholder="اگر کانفیگ رمزنگاری شده است، کلید را وارد کنید" />
+
       <div class="actions">
-        <button id="analyzeBtn">تحلیل و تبدیل</button>
-        <button id="sampleBtn" class="secondary">نمونه ورودی</button>
+        <button id="analyzeBtn">تحلیل / دیکریپت / تبدیل</button>
+        <button id="sampleBtn" class="secondary">نمونه NPVT1</button>
       </div>
 
       <section id="status" class="status"></section>

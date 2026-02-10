@@ -42,14 +42,18 @@ label {
   font-weight: 700;
 }
 
-textarea {
+textarea,
+input[type='text'] {
   width: 100%;
-  min-height: 200px;
   border: 1px solid #334155;
   border-radius: 12px;
   background: #020617;
   color: var(--text);
   padding: 1rem;
+}
+
+textarea {
+  min-height: 200px;
 }
 
 .actions {
